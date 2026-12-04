@@ -215,6 +215,18 @@ export function App() {
           onPress={() => pick('Picking', { allowsMultipleSelection: true, selectionLimit: -1 })}
         />
         <Button
+          label="Pick with selectionLimit 1.5 (ERR_INVALID_OPTIONS)"
+          onPress={() => pick('Picking', { allowsMultipleSelection: true, selectionLimit: 1.5 })}
+        />
+        <Button
+          label="Pick with mediaTypes gifs (ERR_INVALID_OPTIONS)"
+          onPress={() => pick('Picking', { mediaTypes: 'gifs' as ImageLibraryOptions['mediaTypes'] })}
+        />
+        <Button
+          label="Take a photo at quality -1 (ERR_INVALID_OPTIONS)"
+          onPress={() => run('Taking a photo', () => launchCameraAsync({ quality: -1 }))}
+        />
+        <Button
           label="Open two pickers at once (ERR_PICKER_BUSY)"
           disabled={busy}
           onPress={() => {
