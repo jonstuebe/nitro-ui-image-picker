@@ -9,3 +9,4 @@ android/local.properties
 android/**/build/
 android/**/.cxx/
 ios/build/
+ios/NitroUI.xcodeproj/project.xcworkspace/
