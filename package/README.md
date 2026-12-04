@@ -216,7 +216,7 @@ Every rejection is an `ImagePickerError` with a `code`:
 - **Selection limit on Android.** Above the system photo picker's own maximum (`MediaStore.getPickImagesMaxLimit()`), the limit is dropped and the system maximum applies.
 - **Cancel.** A cancelled picker resolves `{ canceled: true, assets: [] }`. (Expo returns `assets: null`.)
 - **No editing UI.** There is no crop or edit step (Expo's `allowsEditing`, `aspect`), no base64 and no EXIF output.
-- **Simulators.** The iOS simulator has no camera: `launchCameraAsync` rejects with `ERR_NO_CAMERA`.
+- **Simulators.** Simulators before iOS 26 have no camera: `launchCameraAsync` rejects with `ERR_NO_CAMERA`. The iOS 26 simulator has a virtual camera, so the camera screen opens, but it shows no picture and its shutter takes none; Cancel resolves `{ canceled: true }`. Test taking a photo on a device.
 - **Activity recreation.** On Android an open picker or permission dialog survives the Activity being recreated (rotation, dark mode): its result is delivered to the new Activity.
 
 ## Expo equivalent
