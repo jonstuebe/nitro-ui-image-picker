@@ -14,7 +14,7 @@ import {
   type PermissionResponse,
   requestCameraPermissionsAsync
 } from 'nitro-ui-image-picker'
-import { Image, ScrollView, TapGestureRecognizer, Text, useColorScheme, useSafeAreaInsets, View } from 'nitro-ui-renderer'
+import { Image, ScrollView, ScrollViewContent, TapGestureRecognizer, Text, useColorScheme, useSafeAreaInsets, View } from 'nitro-ui-renderer'
 import { ImageFactory, ImageLoader } from 'nitro-ui-renderer/hybrids'
 
 type Outcome =
@@ -168,7 +168,7 @@ export function App() {
   const assets = outcome._tag === 'Picked' ? outcome.result.assets : []
   return (
     <ScrollView layout={{ flex: 1 }}>
-      <View layout={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20, paddingHorizontal: 20, gap: 10 }}>
+      <ScrollViewContent layout={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20, paddingHorizontal: 20, gap: 10 }}>
         <Text fontSize={28} color={0x0a84ffff}>
           nitro-ui-image-picker
         </Text>
@@ -228,7 +228,7 @@ export function App() {
         {assets.map((asset, index) => (
           <AssetCard key={asset.uri} asset={asset} index={index} />
         ))}
-      </View>
+      </ScrollViewContent>
     </ScrollView>
   )
 }
