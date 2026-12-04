@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- nitro-ui-image-picker: the camera. -->
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <application android:label="@string/app_name" android:theme="@style/NitroUITheme">
+    <activity android:name=".MainActivity" android:enableOnBackInvokedCallback="true" android:exported="true" android:launchMode="singleTask">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <!-- nitro-ui-image-picker: the camera app writes its photo through this provider. -->
+    <provider android:name="com.margelo.nitro.nitroui.imagepicker.ImagePickerFileProvider" android:authorities="${applicationId}.imagepicker.fileprovider" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/image_picker_file_paths" />
+    </provider>
+  </application>
+</manifest>
