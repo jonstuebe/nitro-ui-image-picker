@@ -1,8 +1,9 @@
-package com.margelo.nitro.app.imagepicker
+package com.margelo.nitro.nitroui.imagepicker
 
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -16,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import com.margelo.nitro.core.Promise
+import com.margelo.nitro.core.resolved
 import com.margelo.nitro.renderer.ActivityAttachment
 import com.margelo.nitro.renderer.AndroidHost
 import java.io.File
@@ -33,14 +35,21 @@ import java.util.concurrent.Executors
  */
 class HybridImagePicker : HybridImagePickerSpec(), ActivityAttachment {
   /** The open picker. One at a time, like the system shows them. */
+  private class PermissionRequest(val rationaleBefore: Boolean, val promise: Promise<NativeCameraPermission>) {
+    val key = "nitroui.imagepicker.permission.${UUID.randomUUID()}"
+    var launcher: ActivityResultLauncher<String>? = null
+  }
+
   private class Request(val promise: Promise<PickerResult>) {
-    val key = "app.imagepicker.${UUID.randomUUID()}"
+    val key = "nitroui.imagepicker.${UUID.randomUUID()}"
     var launcher: ActivityResultLauncher<*>? = null
     /** Registers the launcher with an Activity's registry under `key`. */
     var register: (FragmentActivity) -> Unit = {}
   }
 
   private var pending: Request? = null
+  /** The open camera permission request, kept apart from the picker. */
+  private var permissionRequest: PermissionRequest? = null
   private val io = Executors.newSingleThreadExecutor()
   private val main = Handler(Looper.getMainLooper())
 
@@ -56,9 +65,9 @@ class HybridImagePicker : HybridImagePickerSpec(), ActivityAttachment {
   }
 
   override fun launchImageLibrary(options: LibraryOptions): Promise<PickerResult> {
-    if (pending != null) return Promise.rejected(IllegalStateException("A picker is already open."))
+    if (pending != null) return Promise.rejected(IllegalStateException("[ERR_PICKER_BUSY] A picker is already open."))
     val activity = activity
-      ?: return Promise.rejected(IllegalStateException("There's no screen to show the picker over."))
+      ?: return Promise.rejected(IllegalStateException("[ERR_NO_SCREEN] There's no screen to show the picker over."))
 
     val input = PickVisualMediaRequest.Builder()
       .setMediaType(
@@ -87,15 +96,15 @@ class HybridImagePicker : HybridImagePickerSpec(), ActivityAttachment {
   }
 
   override fun launchCamera(options: CameraOptions): Promise<PickerResult> {
-    if (pending != null) return Promise.rejected(IllegalStateException("A picker is already open."))
+    if (pending != null) return Promise.rejected(IllegalStateException("[ERR_PICKER_BUSY] A picker is already open."))
     val activity = activity
-      ?: return Promise.rejected(IllegalStateException("There's no screen to show the camera over."))
+      ?: return Promise.rejected(IllegalStateException("[ERR_NO_SCREEN] There's no screen to show the camera over."))
     if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
-      return Promise.rejected(IllegalStateException("This device has no camera."))
+      return Promise.rejected(IllegalStateException("[ERR_NO_CAMERA] This device has no camera."))
     }
     // With CAMERA declared, Android refuses to start the camera app until it's granted.
     if (ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-      return Promise.rejected(IllegalStateException("The camera permission isn't granted."))
+      return Promise.rejected(IllegalStateException("[ERR_CAMERA_PERMISSION] The camera permission isn't granted."))
     }
 
     val file: File
@@ -105,7 +114,7 @@ class HybridImagePicker : HybridImagePickerSpec(), ActivityAttachment {
       uri = FileProvider.getUriForFile(activity, "${activity.packageName}.imagepicker.fileprovider", file)
     } catch (error: IllegalArgumentException) {
       return Promise.rejected(
-        IllegalStateException("This app's AndroidManifest.xml doesn't declare the image picker's FileProvider.", error)
+        IllegalStateException("[ERR_FILE_PROVIDER] This app's AndroidManifest.xml doesn't declare the image picker's FileProvider.", error)
       )
     }
     val request = Request(Promise())
@@ -129,9 +138,106 @@ class HybridImagePicker : HybridImagePickerSpec(), ActivityAttachment {
       try {
         register(activity).launch(uri)
       } catch (error: ActivityNotFoundException) {
-        throw IllegalStateException("There's no camera app to take the photo.", error)
+        throw IllegalStateException("[ERR_NO_CAMERA] There's no camera app to take the photo.", error)
       }
     }
+  }
+
+  override fun getCameraPermission(): Promise<NativeCameraPermission> =
+    Promise.resolved(cameraPermission())
+
+  override fun requestCameraPermission(): Promise<NativeCameraPermission> {
+    if (isCameraGranted()) return Promise.resolved(cameraPermission())
+    if (!declaresCamera()) {
+      // Android denies an undeclared permission without showing anything.
+      return Promise.rejected(
+        IllegalStateException("[ERR_CAMERA_PERMISSION] This app's AndroidManifest.xml doesn't declare android.permission.CAMERA.")
+      )
+    }
+    if (permissionRequest != null) {
+      return Promise.rejected(IllegalStateException("[ERR_PERMISSION_BUSY] A permission request is already open."))
+    }
+    val activity = activity
+      ?: return Promise.rejected(IllegalStateException("[ERR_NO_SCREEN] There's no screen to show the permission dialog over."))
+    val request = PermissionRequest(
+      rationaleBefore = activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA),
+      promise = Promise()
+    )
+    permissionRequest = request
+    try {
+      registerPermission(request, activity).launch(Manifest.permission.CAMERA)
+    } catch (error: RuntimeException) {
+      request.launcher?.unregister()
+      permissionRequest = null
+      return Promise.rejected(error)
+    }
+    return request.promise
+  }
+
+  private fun registerPermission(request: PermissionRequest, owner: FragmentActivity): ActivityResultLauncher<String> {
+    val launcher = owner.activityResultRegistry.register(request.key, ActivityResultContracts.RequestPermission()) {
+      finishPermission(request)
+    }
+    request.launcher = launcher
+    return launcher
+  }
+
+  private fun finishPermission(request: PermissionRequest) {
+    if (permissionRequest !== request) return
+    request.launcher?.unregister()
+    permissionRequest = null
+    record(request)
+    request.promise.resolve(cameraPermission())
+  }
+
+  /**
+   * Android doesn't say whether a denied permission can still prompt, so
+   * this tracks it the way react-native-permissions does: a denial while
+   * the system wanted a rationale shown, or a second denial, means "don't
+   * ask again". Kept in SharedPreferences so `getCameraPermission` can
+   * report `canAskAgain` without asking.
+   */
+  private fun record(request: PermissionRequest) {
+    val editor = prefs.edit()
+    val rationaleAfter = activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ?: false
+    when {
+      isCameraGranted() -> editor.remove(CAMERA_STATE)
+      rationaleAfter -> editor.putString(CAMERA_STATE, DENIED)
+      request.rationaleBefore || prefs.getString(CAMERA_STATE, null) != null -> editor.putString(CAMERA_STATE, BLOCKED)
+      // Neither: the dialog was dismissed, which doesn't count as an answer.
+      else -> {}
+    }
+    editor.apply()
+  }
+
+  private fun cameraPermission(): NativeCameraPermission {
+    if (isCameraGranted()) return NativeCameraPermission(CameraPermissionStatus.GRANTED, true)
+    val rationale = activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ?: false
+    val recorded = prefs.getString(CAMERA_STATE, null)
+    return when {
+      // A rationale means the system will prompt again, whatever we recorded.
+      recorded == BLOCKED && !rationale -> NativeCameraPermission(CameraPermissionStatus.DENIED, false)
+      rationale || recorded != null -> NativeCameraPermission(CameraPermissionStatus.DENIED, true)
+      else -> NativeCameraPermission(CameraPermissionStatus.UNDETERMINED, true)
+    }
+  }
+
+  private val appContext: Context get() = AndroidHost.context.applicationContext
+  private val prefs: SharedPreferences
+    get() = appContext.getSharedPreferences("nitroui.imagepicker", Context.MODE_PRIVATE)
+
+  private fun isCameraGranted(): Boolean =
+    appContext.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+  private fun declaresCamera(): Boolean {
+    val context = appContext
+    val info = if (Build.VERSION.SDK_INT >= 33) {
+      context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()))
+    } else {
+      @Suppress("DEPRECATION")
+      context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+    }
+    return info.requestedPermissions?.contains(Manifest.permission.CAMERA) == true
   }
 
   private fun start(request: Request, launch: () -> Unit): Promise<PickerResult> {
@@ -153,7 +259,10 @@ class HybridImagePicker : HybridImagePickerSpec(), ActivityAttachment {
     pending = null
     val context = AndroidHost.context.applicationContext
     io.execute {
-      val outcome = runCatching { work(context) }
+      val outcome = runCatching { work(context) }.recoverCatching { error ->
+        if (error.message?.startsWith("[ERR_") == true) throw error
+        throw java.io.IOException("[ERR_FILE] The picked file couldn't be copied: ${error.message}", error)
+      }
       main.post {
         outcome.fold(
           onSuccess = { request.promise.resolve(it) },
@@ -178,6 +287,7 @@ class HybridImagePicker : HybridImagePickerSpec(), ActivityAttachment {
   // Re-register an open picker with a recreated Activity under the same
   // key: its registry then delivers the result the old one was waiting for.
   override fun onActivityAttached(activity: FragmentActivity) {
+    permissionRequest?.let { if (it.launcher == null) registerPermission(it, activity) }
     val request = pending ?: return
     if (request.launcher != null) return
     request.register(activity)
@@ -187,9 +297,14 @@ class HybridImagePicker : HybridImagePickerSpec(), ActivityAttachment {
     // The old registry goes with its Activity. Unregistering would drop the
     // result the next one restores.
     pending?.launcher = null
+    permissionRequest?.launcher = null
   }
 
   companion object : HybridImagePickerSpec.Companion {
+    private const val CAMERA_STATE = "camera"
+    private const val DENIED = "denied"
+    private const val BLOCKED = "blocked"
+
     override fun constructor() = HybridImagePicker()
   }
 }

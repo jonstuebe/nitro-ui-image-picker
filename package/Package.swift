@@ -3,7 +3,7 @@
 import Foundation
 import PackageDescription
 
-let name = "ImagePicker"
+let name = "NitroImagePicker"
 let generated = "nitrogen/generated"
 let nitroDependencies: [Target.Dependency] = [
   .product(name: "NitroModules", package: "nitro-core")
@@ -14,7 +14,7 @@ let cxxSettings: [CXXSetting] = [
   .disableWarning("nullability-extension"),
 ]
 let swiftSources = ["ios", "\(generated)/apple/swift"]
-let bridgeSources = ["c++", "ImagePicker-Swift-Cxx-Bridge.cpp", "ImagePickerAutolinking.cpp"]
+let bridgeSources = ["c++", "NitroImagePicker-Swift-Cxx-Bridge.cpp", "NitroImagePickerAutolinking.cpp"]
 // Handwritten C++ in cpp/ is shared with Android and compiles with the generated shared C++.
 let userCxxSources = ["cpp"].filter(exists)
 let cxxSources = ["\(generated)/shared/c++"] + userCxxSources

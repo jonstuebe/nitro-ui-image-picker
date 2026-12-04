@@ -42,6 +42,19 @@ export interface PickedAsset {
   duration?: number
 }
 
+/** Where the camera permission stands. */
+export type CameraPermissionStatus = 'granted' | 'denied' | 'undetermined'
+
+/** The camera permission, as the platform reports it. */
+export interface NativeCameraPermission {
+  status: CameraPermissionStatus
+  /**
+   * False once the system won't show the prompt again: any denial on iOS,
+   * "don't ask again" (or a second denial) on Android.
+   */
+  canAskAgain: boolean
+}
+
 /** A cancelled picker isn't an error: `canceled` is true and `assets` is empty. */
 export interface PickerResult {
   canceled: boolean
@@ -51,7 +64,10 @@ export interface PickerResult {
 /**
  * The system image and video pickers: `PHPickerViewController` and
  * `UIImagePickerController` on iOS, the photo picker and the camera app on
- * Android. nitro-ui 0.3.0 has no picker API.
+ * Android.
+ *
+ * Native errors start with a bracketed code, `[ERR_PICKER_BUSY] …`, that
+ * the JavaScript API turns into an `ImagePickerError`.
  */
 @iOS({ language: 'swift', implementation: { className: 'HybridImagePicker' } })
 @Android({ language: 'kotlin', implementation: { className: 'HybridImagePicker' } })
@@ -69,4 +85,13 @@ export declare class ImagePicker extends HybridObject {
    * isn't granted, and like `launchImageLibrary` otherwise.
    */
   launchCamera(options: CameraOptions): Promise<PickerResult>
+  /** The camera permission's current state, without prompting. */
+  getCameraPermission(): Promise<NativeCameraPermission>
+  /**
+   * Shows the system camera prompt when it can, and resolves with the state
+   * after the person answers (or at once, when the system won't prompt).
+   * Rejects when another request is open, when no screen is showing, or
+   * when the app doesn't declare the permission.
+   */
+  requestCameraPermission(): Promise<NativeCameraPermission>
 }

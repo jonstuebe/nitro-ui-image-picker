@@ -1,18 +1,19 @@
 {
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
   "environment": "bare",
   "cxxNamespace": [
-    "app",
+    "nitroui",
     "imagepicker"
   ],
   "apple": {
-    "moduleName": "ImagePicker"
+    "moduleName": "NitroImagePicker"
   },
   "android": {
     "namespace": [
-      "app",
+      "nitroui",
       "imagepicker"
     ],
-    "cxxLibName": "ImagePicker"
+    "cxxLibName": "NitroImagePicker"
   },
   "ignorePaths": [
     "**/node_modules",

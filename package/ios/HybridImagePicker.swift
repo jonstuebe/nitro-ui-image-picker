@@ -35,7 +35,7 @@ final class HybridImagePicker: HybridImagePickerSpec {
     // The original file, not a transcoded copy: re-encoding is ours to do.
     configuration.preferredAssetRepresentationMode = .current
 
-    let promise = Promise___ImagePicker__PickerResult.pending()
+    let promise = Promise___NitroImagePicker__PickerResult.pending()
     let delegate = LibraryDelegate(quality: options.quality) { [weak self] result in
       self?.finish(result)
     }
@@ -48,16 +48,16 @@ final class HybridImagePicker: HybridImagePickerSpec {
 
   func launchCamera(options: CameraOptions) throws -> any Promise<PickerResult> {
     guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-      throw RuntimeError("This device has no camera.")
+      throw RuntimeError("[ERR_NO_CAMERA] This device has no camera.")
     }
     switch AVCaptureDevice.authorizationStatus(for: .video) {
     case .authorized: break
-    case .notDetermined: throw RuntimeError("Ask for the camera permission before opening the camera.")
-    default: throw RuntimeError("The camera permission isn't granted.")
+    case .notDetermined: throw RuntimeError("[ERR_CAMERA_PERMISSION] Ask for the camera permission before opening the camera.")
+    default: throw RuntimeError("[ERR_CAMERA_PERMISSION] The camera permission isn't granted.")
     }
     let presenter = try Self.presenter(busy: pending != nil)
 
-    let promise = Promise___ImagePicker__PickerResult.pending()
+    let promise = Promise___NitroImagePicker__PickerResult.pending()
     let delegate = CameraDelegate(quality: options.quality) { [weak self] result in
       self?.finish(result)
     }
@@ -68,6 +68,33 @@ final class HybridImagePicker: HybridImagePickerSpec {
     start(promise, delegate)
     presenter.present(picker, animated: true)
     return promise
+  }
+
+  func getCameraPermission() throws -> any Promise<NativeCameraPermission> {
+    Promise___NitroImagePicker__NativeCameraPermission.resolved(with: Self.cameraPermission())
+  }
+
+  func requestCameraPermission() throws -> any Promise<NativeCameraPermission> {
+    // Without the usage description, iOS terminates the app at the prompt.
+    guard Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") != nil else {
+      throw RuntimeError("[ERR_CAMERA_PERMISSION] This app's Info.plist has no NSCameraUsageDescription.")
+    }
+    guard AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined else {
+      return Promise___NitroImagePicker__NativeCameraPermission.resolved(with: Self.cameraPermission())
+    }
+    return Promise___NitroImagePicker__NativeCameraPermission.async {
+      _ = await AVCaptureDevice.requestAccess(for: .video)
+      return Self.cameraPermission()
+    }
+  }
+
+  private static func cameraPermission() -> NativeCameraPermission {
+    switch AVCaptureDevice.authorizationStatus(for: .video) {
+    case .notDetermined: NativeCameraPermission(status: .undetermined, canAskAgain: true)
+    case .authorized: NativeCameraPermission(status: .granted, canAskAgain: true)
+    // Denied, or restricted by parental controls: only Settings can change it.
+    default: NativeCameraPermission(status: .denied, canAskAgain: false)
+    }
   }
 
   private func start(_ promise: any Promise<PickerResult>, _ delegate: NSObject) {
@@ -86,9 +113,9 @@ final class HybridImagePicker: HybridImagePickerSpec {
   }
 
   private static func presenter(busy: Bool) throws -> UIViewController {
-    guard !busy else { throw RuntimeError("A picker is already open.") }
+    guard !busy else { throw RuntimeError("[ERR_PICKER_BUSY] A picker is already open.") }
     guard let presenter = frontmostController() else {
-      throw RuntimeError("There's no screen to show the picker over.")
+      throw RuntimeError("[ERR_NO_SCREEN] There's no screen to show the picker over.")
     }
     return presenter
   }
@@ -161,7 +188,7 @@ private final class LibraryDelegate: NSObject, PHPickerViewControllerDelegate {
     // The file only exists until this callback returns, so copy it here.
     provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
       guard let url else {
-        completion(.failure(error ?? RuntimeError("The picked file couldn't be read.")))
+        completion(.failure(RuntimeError("[ERR_FILE] The picked file couldn't be read: \(error?.localizedDescription ?? "no file").")))
         return
       }
       do {
@@ -170,8 +197,10 @@ private final class LibraryDelegate: NSObject, PHPickerViewControllerDelegate {
           ? try MediaFiles.copyVideo(from: url, originalName: originalName, suggestedName: name)
           : try MediaFiles.copyImage(from: url, originalName: originalName, suggestedName: name, quality: quality)
         completion(.success(asset))
-      } catch {
+      } catch let error as RuntimeError {
         completion(.failure(error))
+      } catch {
+        completion(.failure(RuntimeError("[ERR_FILE] The picked file couldn't be copied: \(error.localizedDescription)")))
       }
     }
   }
@@ -218,7 +247,7 @@ private final class CameraDelegate: NSObject, UIImagePickerControllerDelegate, U
   ) {
     picker.dismiss(animated: true)
     guard let image = info[.originalImage] as? UIImage else {
-      completion(.failure(RuntimeError("The camera returned no photo.")))
+      completion(.failure(RuntimeError("[ERR_FILE] The camera returned no photo.")))
       return
     }
     // Encoding a full-size photo takes a moment: off the main thread.

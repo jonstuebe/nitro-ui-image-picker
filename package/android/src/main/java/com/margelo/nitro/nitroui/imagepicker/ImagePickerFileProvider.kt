@@ -1,4 +1,4 @@
-package com.margelo.nitro.app.imagepicker
+package com.margelo.nitro.nitroui.imagepicker
 
 import androidx.core.content.FileProvider
 

@@ -12,7 +12,7 @@ enum MediaFiles {
     let ext = source.pathExtension.isEmpty ? "jpg" : source.pathExtension.lowercased()
     if quality < 1 {
       guard let image = UIImage(contentsOfFile: source.path) else {
-        throw RuntimeError("The picked image couldn't be decoded.")
+        throw RuntimeError("[ERR_FILE] The picked image couldn't be decoded.")
       }
       // Re-encoded as JPEG, so the name says so.
       return try write(image, quality: quality, fileName: fileName(originalName, suggestedName, source: source, ext: "jpg"))
@@ -35,7 +35,7 @@ enum MediaFiles {
 
   static func write(_ image: UIImage, quality: Double, fileName: String?) throws -> PickedAsset {
     guard let data = image.jpegData(compressionQuality: min(max(quality, 0), 1)) else {
-      throw RuntimeError("The image couldn't be encoded as JPEG.")
+      throw RuntimeError("[ERR_FILE] The image couldn't be encoded as JPEG.")
     }
     let destination = try newFile(extension: "jpg")
     try data.write(to: destination)

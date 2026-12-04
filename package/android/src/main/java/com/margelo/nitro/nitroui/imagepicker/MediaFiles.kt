@@ -1,4 +1,4 @@
-package com.margelo.nitro.app.imagepicker
+package com.margelo.nitro.nitroui.imagepicker
 
 import android.content.ContentUris
 import android.content.Context
@@ -32,7 +32,7 @@ internal object MediaFiles {
       ?: fileName?.substringAfterLast('.', "")?.takeIf { it.isNotEmpty() }
       ?: if (isVideo) "mp4" else "jpg"
     val file = newFile(context, extension)
-    val input = resolver.openInputStream(uri) ?: throw IOException("The picked file couldn't be read.")
+    val input = resolver.openInputStream(uri) ?: throw IOException("[ERR_FILE] The picked file couldn't be read.")
     input.use { source -> file.outputStream().use { source.copyTo(it) } }
     if (isVideo) return describeVideo(file, fileName, mimeType)
     if (quality < 1) return compress(file, quality, fileName?.substringBeforeLast('.')?.plus(".jpg"))
@@ -52,7 +52,7 @@ internal object MediaFiles {
    * doesn't survive `Bitmap.compress`.
    */
   private fun compress(source: File, quality: Double, fileName: String?): PickedAsset {
-    val decoded = BitmapFactory.decodeFile(source.path) ?: throw IOException("The picked image couldn't be decoded.")
+    val decoded = BitmapFactory.decodeFile(source.path) ?: throw IOException("[ERR_FILE] The picked image couldn't be decoded.")
     val degrees = ExifInterface(source.path).rotationDegrees
     val bitmap = if (degrees == 0) decoded else {
       val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
@@ -90,7 +90,7 @@ internal object MediaFiles {
         number(MediaMetadataRetriever.METADATA_KEY_DURATION)
       )
     } catch (error: RuntimeException) {
-      throw IOException("The picked video couldn't be read.", error)
+      throw IOException("[ERR_FILE] The picked video couldn't be read.", error)
     } finally {
       retriever.release()
     }
